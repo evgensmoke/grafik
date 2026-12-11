@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Календарь смен</title>
+<meta name="claude:search" content="Русский календарь учёта рабочих смен с графиками 2/2, 5/2 и своим. Считает часы и заработок за месяц по стоимости часа, поддерживает нескольких пользователей. Рабочие смены выделены красным.">
+<style>
+:root{--bg:#eef0f3;--card:#fff;--ink:#1c2430;--mute:#68717f;--line:#d5dae1;--we:#dfe6f5;--wet:#3d5a9e;--red:#cc2936;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#151a22;--card:#202733;--ink:#e8ebf0;--mute:#99a3b3;--line:#364050;--we:#29344d;--wet:#a9bdf0;--red:#d93a47;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#151a22;--card:#202733;--ink:#e8ebf0;--mute:#99a3b3;--line:#364050;--we:#29344d;--wet:#a9bdf0;--red:#d93a47;color-scheme:dark}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 system-ui,sans-serif}
+main{max-width:560px;margin:auto;padding:12px}
+[hidden]{display:none!important}
+button,input,select{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px 12px;min-width:0}
+button{cursor:pointer}
+button:disabled{opacity:.45;cursor:default}
+.primary{background:var(--ink);color:var(--card);border-color:var(--ink)}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
+.grow{flex:1}
+h1{font-size:1.4rem;margin:0;flex:1;text-align:center}
+.chip.on{background:var(--ink);color:var(--card)}
+.num{width:72px}
+.panel{background:var(--card);border-radius:10px;padding:12px;margin-bottom:10px}
+.panel p{margin:0 0 10px}
+.grid{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
+.wd{text-align:center;color:var(--mute);font-size:.85rem}
+.wd:nth-child(n+6){color:var(--wet)}
+.day{height:58px;padding:2px;display:flex;flex-direction:column;align-items:center;justify-content:center;font-variant-numeric:tabular-nums}
+.day small{font-size:.72rem;height:1.2em}
+.day.we{background:var(--we);color:var(--wet)}
+.day.work{background:var(--red);border-color:var(--red);color:#fff}
+.day.today b{text-decoration:underline;text-underline-offset:3px}
+.day.sel{outline:3px solid var(--ink);outline-offset:-3px}
+footer{position:sticky;bottom:env(safe-area-inset-bottom,0px);background:var(--card);border-top:3px solid var(--red);border-radius:10px;padding:12px;margin-top:10px}
+footer .row{margin:0;justify-content:space-between}
+footer strong{display:block;font-size:1.35rem}
+footer span{color:var(--mute);font-size:.85rem}
+dialog{background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:12px;width:min(340px,92vw)}
+dialog::backdrop{background:#0008}
+dialog input{width:100%;margin-bottom:10px}
+</style>
+</head>
+<body>
+<main>
+<div class="row">
+  <select id="users" class="grow" aria-label="Пользователь"></select>
+  <button id="add">Добавить</button>
+  <button id="del">Удалить</button>
+</div>
+<div class="row">
+  <button id="prev" aria-label="Предыдущий месяц">‹</button>
+  <h1 id="title"></h1>
+  <button id="next" aria-label="Следующий месяц">›</button>
+  <button id="now">Сегодня</button>
+</div>
+<div class="row">
+  <span>График:</span>
+  <button class="chip" data-g="2/2">2/2</button>
+  <button class="chip" data-g="5/2">5/2</button>
+  <button class="chip" data-g="own">Свой</button>
+</div>
+<div class="panel" id="picker" hidden>
+  <div class="row" id="own">
+    <label>Рабочих <input id="on" class="num" type="number" min="1" max="31" value="3"></label>
+    <label>Выходных <input id="off" class="num" type="number" min="1" max="31" value="3"></label>
+  </div>
+  <div class="row"><label>Часов в смене <input id="len" class="num" type="number" min="0.5" max="24" step="0.5" value="11"></label></div>
+  <p id="hint" aria-live="polite"></p>
+  <button id="apply" class="primary">Применить</button>
+  <button id="cancel">Отмена</button>
+</div>
+<div class="grid" id="grid"></div>
+<div class="row" style="margin-top:10px"><button id="clear">Очистить с этого месяца</button></div>
+<p id="warn" hidden>Браузер не даёт сохранить данные: после закрытия страницы они пропадут.</p>
+<footer>
+  <div class="row">
+    <div><strong id="hrs"></strong><span id="shifts"></span></div>
+    <label><span>Ставка, ₽/час</span><br><input id="rate" class="num" style="width:100px" type="number" min="0" step="any"></label>
+    <div><strong id="money"></strong><span>за месяц</span></div>
+  </div>
+</footer>
+</main>
+
+<dialog id="userDlg">
+  <p><b>Новый пользователь</b></p>
+  <input id="first" placeholder="Имя" aria-label="Имя" maxlength="40">
+  <input id="last" placeholder="Фамилия (по желанию)" aria-label="Фамилия" maxlength="40">
+  <button id="userOk" class="primary">Сохранить</button>
+  <button id="userNo">Отмена</button>
+</dialog>
+<dialog id="dayDlg">
+  <p><b id="dayName"></b></p>
+  <label>Часов отработано<input id="dayH" type="number" min="0" max="24" step="0.5"></label>
+  <div class="row">
+    <button id="dayOk" class="primary">Сохранить</button>
+    <button id="dayOff">Выходной</button>
+    <button id="dayAuto">По графику</button>
+    <button id="dayNo">Отмена</button>
+  </div>
+</dialog>
+
+<script>
+const $=id=>document.getElementById(id);
+const KEY='shiftCalendar.v1';
+const MONTHS=['Январь','Февраль','Март','Апрель','Май','Июнь','Июль','Август','Сентябрь','Октябрь','Ноябрь','Декабрь'];
+let db={users:[],cur:null};
+try{const s=JSON.parse(localStorage.getItem(KEY));if(s&&Array.isArray(s.users))db=s}catch(e){}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(db))}catch(e){$('warn').hidden=false}}
+
+// дата хранится как номер дня, чтобы не зависеть от часовых поясов
+const num=(y,m,d)=>Date.UTC(y,m,d)/864e5;
+const today=new Date(), todayN=num(today.getFullYear(),today.getMonth(),today.getDate());
+let y=today.getFullYear(), m=today.getMonth(), pick=null, editing=0;
+const user=()=>db.users.find(u=>u.id===db.cur);
+const fmt=v=>v.toLocaleString('ru-RU',{maximumFractionDigits:2});
+const clamp=(v,a,b)=>Math.min(b,Math.max(a,+v||0));
+
+function scheduled(u,n){
+  let r;for(const x of u.rules)if(x.from<=n)r=x;
+  if(!r||!r.on)return 0;
+  const c=r.on+r.off;
+  return ((n-r.anchor)%c+c)%c<r.on?r.h:0;
+}
+const hours=(u,n)=>!u?0:n in u.ov?u.ov[n]:scheduled(u,n);
+
+function size(){
+  if(pick.g==='own')return [Math.round(clamp($('on').value,1,31)),Math.round(clamp($('off').value,1,31))];
+  return pick.g.split('/').map(Number);
+}
+
+function render(){
+  const u=user();
+  $('users').replaceChildren(...db.users.map(x=>new Option((x.first+' '+x.last).trim(),x.id,false,x.id===db.cur)));
+  $('del').disabled=$('clear').disabled=!u;
+  $('title').textContent=MONTHS[m]+' '+y;
+  const lead=(new Date(y,m,1).getDay()+6)%7, days=new Date(y,m+1,0).getDate();
+  const g=$('grid');
+  g.innerHTML=['Пн','Вт','Ср','Чт','Пт','Сб','Вс'].map(d=>`<div class="wd">${d}</div>`).join('')+'<div></div>'.repeat(lead);
+  let sum=0,count=0;
+  for(let d=1;d<=days;d++){
+    const n=num(y,m,d), h=hours(u,n), b=document.createElement('button');
+    if(h){sum+=h;count++}
+    b.className='day'+((lead+d-1)%7>4?' we':'')+(h?' work':'')+(n===todayN?' today':'')+(pick&&pick.sel.includes(n)?' sel':'');
+    b.innerHTML=`<b>${d}</b><small>${h?fmt(h)+' ч':''}</small>`;
+    b.onclick=()=>tap(n);
+    g.append(b);
+  }
+  $('hrs').textContent=fmt(sum)+' ч';
+  $('shifts').textContent='смен: '+count;
+  if(document.activeElement!==$('rate'))$('rate').value=u?u.rate:290;
+  $('money').textContent=fmt(sum*(u?u.rate:290))+' ₽';
+
+  document.querySelectorAll('.chip').forEach(c=>c.classList.toggle('on',!!pick&&c.dataset.g===pick.g));
+  $('picker').hidden=!pick;
+  if(pick){
+    $('own').hidden=pick.g!=='own';
+    const [on]=size(), s=[...pick.sel].sort((a,b)=>a-b);
+    const full=s.length===on, row=full&&s[on-1]-s[0]===on-1;
+    $('hint').textContent=full&&!row?'Смены должны идти подряд. Снимите лишнюю дату и выберите соседнюю.'
+      :`Отметьте в календаре смены подряд: ${s.length} из ${on}. График заполнится с начала этого месяца и дальше, ручные правки за этот период сбросятся.`;
+    $('apply').disabled=!row;
+  }
+}
+
+function tap(n){
+  const u=user();
+  if(!u)return newUser();
+  if(pick){
+    const i=pick.sel.indexOf(n);
+    if(i>=0)pick.sel.splice(i,1);
+    else{pick.sel.push(n);while(pick.sel.length>size()[0])pick.sel.shift()}
+    return render();
+  }
+  editing=n;
+  $('dayName').textContent=new Date(n*864e5).toLocaleDateString('ru-RU',{weekday:'long',day:'numeric',month:'long',timeZone:'UTC'});
+  $('dayH').value=hours(u,n)||11;
+  $('dayAuto').hidden=!(n in u.ov);
+  $('dayDlg').showModal();
+}
+function setDay(v){
+  const u=user();
+  if(v===null)delete u.ov[editing];else u.ov[editing]=v;
+  save();$('dayDlg').close();render();
+}
+
+function newUser(){
+  $('first').value=$('last').value='';
+  $('first').placeholder='Имя';
+  $('userNo').hidden=!db.users.length;
+  $('userDlg').showModal();
+}
+function sure(btn,fn){
+  const reset=()=>{clearTimeout(btn.t);btn.textContent=btn.dataset.label;delete btn.dataset.label};
+  if(btn.dataset.label){reset();return fn()}
+  btn.dataset.label=btn.textContent;btn.textContent='Нажмите ещё раз';btn.t=setTimeout(reset,3000);
+}
+
+$('add').onclick=newUser;
+$('userNo').onclick=()=>$('userDlg').close();
+$('userOk').onclick=()=>{
+  const first=$('first').value.trim();
+  if(!first){$('first').placeholder='Введите имя';return $('first').focus()}
+  const u={id:Date.now().toString(36),first,last:$('last').value.trim(),rate:290,rules:[],ov:{}};
+  db.users.push(u);db.cur=u.id;pick=null;save();$('userDlg').close();render();
+};
+$('users').onchange=e=>{db.cur=e.target.value;pick=null;save();render()};
+$('del').onclick=()=>sure($('del'),()=>{
+  db.users=db.users.filter(u=>u.id!==db.cur);db.cur=db.users[0]?.id??null;pick=null;save();render();
+  if(!db.users.length)newUser();
+});
+const move=k=>{const d=new Date(y,m+k,1);y=d.getFullYear();m=d.getMonth();render()};
+$('prev').onclick=()=>move(-1);
+$('next').onclick=()=>move(1);
+$('now').onclick=()=>{y=today.getFullYear();m=today.getMonth();render()};
+document.querySelectorAll('.chip').forEach(c=>c.onclick=()=>{
+  if(!user())return newUser();
+  pick={g:c.dataset.g,sel:[]};render();
+});
+$('on').oninput=()=>{pick.sel=[];render()};
+$('cancel').onclick=()=>{pick=null;render()};
+$('apply').onclick=()=>{
+  const u=user(), [on,off]=size(), anchor=Math.min(...pick.sel), d=new Date(anchor*864e5);
+  const from=num(d.getUTCFullYear(),d.getUTCMonth(),1);
+  u.rules=u.rules.filter(r=>r.from<from);
+  u.rules.push({from,anchor,on,off,h:clamp($('len').value,.5,24)});
+  for(const k in u.ov)if(+k>=from)delete u.ov[k];
+  pick=null;save();render();
+};
+$('clear').onclick=()=>sure($('clear'),()=>{
+  const u=user(), from=num(y,m,1);
+  u.rules=u.rules.filter(r=>r.from<from);
+  u.rules.push({from,anchor:from,on:0,off:1,h:0});
+  for(const k in u.ov)if(+k>=from)delete u.ov[k];
+  pick=null;save();render();
+});
+$('rate').oninput=e=>{const u=user();if(u){u.rate=Math.max(0,+e.target.value||0);save();render()}};
+$('dayOk').onclick=()=>setDay(clamp($('dayH').value,0,24));
+$('dayOff').onclick=()=>setDay(0);
+$('dayAuto').onclick=()=>setDay(null);
+$('dayNo').onclick=()=>$('dayDlg').close();
+
+render();
+if(!db.users.length)newUser();
+</script>
+</body>
+</html>
